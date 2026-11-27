@@ -1,0 +1,1552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud Virtual Try-On, Inventory & Lighting Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    /* Custom Range Sliders */
+    input[type="range"].temp-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #60a5fa 0%, #e0f2fe 35%, #fef3c7 68%, #f59e0b 100%);
+      outline: none;
+      cursor: pointer;
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    input[type="range"].temp-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid #1e293b;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      cursor: grab;
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"].temp-slider::-webkit-slider-thumb:active {
+      cursor: grabbing;
+      transform: scale(1.12);
+    }
+
+    input[type="range"].bright-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #334155;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"].bright-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 2px solid #475569;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+    }
+
+    /* Smooth lighting layer transitions */
+    #lighting-tint-overlay,
+    #lighting-vignette-overlay,
+    #preview-image {
+      transition: background-color 0.12s linear, opacity 0.12s linear, filter 0.12s linear;
+    }
+
+    .loader-spin {
+      border: 3px solid rgba(255, 255, 255, 0.15);
+      border-top-color: #38bdf8;
+      border-radius: 50%;
+      width: 36px;
+      height: 36px;
+      animation: spin 0.85s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+
+  <!-- Hidden SVG Color Matrix for True Kelvin Color Temperature Shift -->
+  <svg class="hidden" aria-hidden="true">
+    <defs>
+      <filter id="kelvin-filter" color-interpolation-filters="sRGB">
+        <feColorMatrix id="kelvin-matrix" type="matrix" values="
+          1 0 0 0 0
+          0 1 0 0 0
+          0 0 1 0 0
+          0 0 0 1 0" />
+      </filter>
+    </defs>
+  </svg>
+
+  <!-- ==================== 1. AUTHENTICATION SCREEN (LOGIN / REGISTER / ADMIN) ==================== -->
+  <div id="auth-screen" class="min-h-screen flex items-center justify-center px-4 py-10 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black">
+    <div class="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-500/20 to-amber-500/20 border border-slate-700 mb-3">
+          <span class="w-3.5 h-3.5 rounded-full bg-emerald-400 shadow-[0_0_12px_#34d399]"></span>
+        </div>
+        <h1 class="text-xl font-bold text-white tracking-tight">Virtual Try-On &amp; Lighting Studio</h1>
+        <p class="text-xs text-slate-400 mt-1 flex items-center justify-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          Connected to Supabase Cloud Sync
+        </p>
+      </div>
+
+      <!-- Auth Tabs -->
+      <div class="grid grid-cols-3 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 mb-5 text-xs font-medium">
+        <button id="tab-user-login" type="button" class="py-2 rounded-lg bg-slate-800 text-white transition">User Login</button>
+        <button id="tab-user-register" type="button" class="py-2 rounded-lg text-slate-400 hover:text-white transition">Register</button>
+        <button id="tab-admin-login" type="button" class="py-2 rounded-lg text-slate-400 hover:text-amber-300 transition">Admin Login</button>
+      </div>
+
+      <!-- Auth Status Alert -->
+      <div id="auth-alert" class="hidden mb-4 text-xs rounded-xl px-3.5 py-2.5 border"></div>
+
+      <!-- Form 1: Customer / User Login -->
+      <form id="form-user-login" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Username or Phone / Email</label>
+          <input id="login-username" type="text" required placeholder="e.g., kiran" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Password</label>
+          <input id="login-password" type="password" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <button id="user-login-btn" type="submit" class="w-full py-2.5 rounded-xl font-semibold text-sm text-slate-950 bg-gradient-to-r from-sky-400 to-cyan-300 hover:opacity-95 transition">
+          Login to Try-On Studio
+        </button>
+        <p class="text-[11px] text-center text-slate-500">
+          Demo User: <span class="text-slate-300 font-mono">user</span> / <span class="text-slate-300 font-mono">user123</span> (or register a new cloud account)
+        </p>
+      </form>
+
+      <!-- Form 2: New User Registration -->
+      <form id="form-user-register" class="hidden space-y-3.5">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+          <input id="reg-name" type="text" required placeholder="e.g., Kiran M" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Username or Email</label>
+          <input id="reg-username" type="text" required placeholder="Choose a username" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Create Password</label>
+          <input id="reg-password" type="password" required placeholder="Min 4 characters" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-sky-400" />
+        </div>
+        <button id="user-reg-btn" type="submit" class="w-full py-2.5 rounded-xl font-semibold text-sm text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-300 hover:opacity-95 transition">
+          Create Cloud Account &amp; Enter
+        </button>
+      </form>
+
+      <!-- Form 3: Admin Login -->
+      <form id="form-admin-login" class="hidden space-y-4">
+        <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200">
+          Admin Portal syncs your store's Clothes Inventory (Item Codes &amp; Swatches) and all uploaded/generated Try-On images across every phone &amp; laptop.
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Admin ID</label>
+          <input id="admin-username" type="text" required value="admin" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Admin Password</label>
+          <input id="admin-password" type="password" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl font-semibold text-sm text-slate-950 bg-gradient-to-r from-amber-400 to-orange-300 hover:opacity-95 transition">
+          Login as Store Admin
+        </button>
+        <p class="text-[11px] text-center text-slate-500">
+          Default Admin Credentials: <span class="text-amber-300 font-mono">admin</span> / <span class="text-amber-300 font-mono">admin123</span>
+        </p>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 2. MAIN APPLICATION SHELL (USER + ADMIN) ==================== -->
+  <div id="app-shell" class="hidden max-w-7xl mx-auto px-4 py-6">
+    <!-- Top Navigation Header -->
+    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-5 border-b border-slate-800">
+      <div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="inline-block w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_12px_#34d399]"></span>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white">Virtual Try-On &amp; Lighting Studio</h1>
+          <span id="role-badge" class="text-[11px] font-semibold uppercase px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+            User
+          </span>
+          <span id="cloud-sync-badge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            Auto Cloud Sync ON
+          </span>
+        </div>
+        <p id="welcome-subtitle" class="text-xs text-slate-400 mt-0.5">Welcome back!</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- Admin View Switcher (Only visible when logged in as Admin) -->
+        <div id="admin-nav-tabs" class="hidden flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 text-xs">
+          <button id="nav-admin-dashboard" type="button" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-semibold transition">
+            Admin Inventory &amp; Gallery
+          </button>
+          <button id="nav-tryon-studio" type="button" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white transition">
+            Try-On Studio
+          </button>
+        </div>
+
+        <!-- Gemini API Key Input -->
+        <div class="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5">
+          <label for="api-key-input" class="text-xs font-medium text-slate-400 whitespace-nowrap">Gemini API Key:</label>
+          <input
+            id="api-key-input"
+            type="password"
+            placeholder="AIzaSy..."
+            class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 w-36 sm:w-44 focus:outline-none focus:border-sky-400"
+          />
+          <button id="save-key-btn" type="button" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-lg transition">
+            Save
+          </button>
+        </div>
+
+        <!-- Logout Button -->
+        <button id="logout-btn" type="button" class="text-xs bg-red-950/60 hover:bg-red-900/70 text-red-200 border border-red-800/70 px-3 py-2 rounded-xl transition">
+          Logout
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== VIEW A: USER TRY-ON & LIGHTING STUDIO ==================== -->
+    <main id="user-studio-view" class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6">
+
+      <!-- Left Panel: Controls -->
+      <section class="lg:col-span-5 space-y-5 bg-slate-900/80 border border-slate-800 rounded-2xl p-5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-semibold text-white">1. Outfit &amp; Fabric Selection</h2>
+          <span class="text-[11px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            Auto-Saves to Cloud
+          </span>
+        </div>
+
+        <!-- Step 1A: Person Photo Upload (Auto-uploads directly to Supabase cloud) -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-medium text-slate-300">Step A: Upload Person Photo</label>
+            <span id="person-cloud-tag" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              ✓ Saved to Cloud
+            </span>
+          </div>
+          <label
+            for="person-upload"
+            class="group relative flex flex-col items-center justify-center h-36 rounded-xl border-2 border-dashed border-slate-700 hover:border-sky-400 bg-slate-950/60 cursor-pointer overflow-hidden transition"
+          >
+            <img id="person-thumb" class="hidden w-full h-full object-contain bg-slate-950" alt="Uploaded person preview" />
+            <div id="person-placeholder" class="flex flex-col items-center text-center p-3">
+              <svg class="w-7 h-7 text-slate-400 group-hover:text-sky-400 mb-1 transition" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+              </svg>
+              <span class="text-xs font-medium text-slate-200">Tap to Upload Person Photo</span>
+              <span class="text-[10px] text-slate-500 mt-0.5">Automatically uploads to Supabase cloud</span>
+            </div>
+            <input id="person-upload" type="file" accept="image/*" class="hidden" />
+          </label>
+        </div>
+
+        <!-- Step 1B: Choose Fabric Source (Inventory Code OR Direct Upload) -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <label class="block text-xs font-medium text-slate-300">Step B: Choose Dress / Fabric Piece</label>
+              <span id="fabric-cloud-tag" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                ✓ Saved to Cloud
+              </span>
+            </div>
+            <div class="flex rounded-lg bg-slate-950 p-0.5 border border-slate-800 text-[11px]">
+              <button id="mode-inventory-btn" type="button" class="px-2.5 py-1 rounded-md bg-amber-400 text-slate-950 font-semibold transition">
+                Inventory Code
+              </button>
+              <button id="mode-upload-btn" type="button" class="px-2.5 py-1 rounded-md text-slate-400 hover:text-white transition">
+                Direct Upload
+              </button>
+            </div>
+          </div>
+
+          <!-- Source Option 1: Select from Cloud Clothes Inventory by Code -->
+          <div id="source-inventory-box" class="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <div class="flex gap-2">
+              <input
+                id="inventory-code-input"
+                type="text"
+                placeholder="Enter Dress Code (e.g., GLD-101)"
+                class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white uppercase font-mono focus:outline-none focus:border-amber-400"
+              />
+              <button id="apply-code-btn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-medium transition">
+                Load Code
+              </button>
+              <button id="refresh-user-inv-btn" type="button" title="Refresh cloud inventory" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition">
+                ↻
+              </button>
+            </div>
+
+            <!-- Visual Inventory Catalog Strip -->
+            <div>
+              <p class="text-[11px] text-slate-400 mb-1.5">Or tap an item from Cloud Inventory:</p>
+              <div id="user-inventory-grid" class="grid grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1"></div>
+            </div>
+
+            <!-- Selected Inventory Item Preview -->
+            <div id="selected-inv-banner" class="hidden flex items-center gap-3 bg-slate-900 border border-amber-500/40 rounded-lg p-2">
+              <img id="selected-inv-img" class="w-12 h-12 rounded-md object-cover border border-slate-700" alt="Selected inventory fabric" />
+              <div class="min-w-0 flex-1">
+                <p id="selected-inv-code" class="text-xs font-mono font-bold text-amber-300"></p>
+                <p id="selected-inv-name" class="text-[11px] text-slate-300 truncate"></p>
+              </div>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">Ready</span>
+            </div>
+          </div>
+
+          <!-- Source Option 2: Direct Fabric / Dress Upload (Auto-uploads directly to Supabase cloud) -->
+          <div id="source-upload-box" class="hidden">
+            <label
+              for="fabric-upload"
+              class="group relative flex flex-col items-center justify-center h-36 rounded-xl border-2 border-dashed border-slate-700 hover:border-amber-400 bg-slate-950/60 cursor-pointer overflow-hidden transition"
+            >
+              <img id="fabric-thumb" class="hidden w-full h-full object-contain bg-slate-950" alt="Uploaded dress preview" />
+              <div id="fabric-placeholder" class="flex flex-col items-center text-center p-3">
+                <svg class="w-7 h-7 text-slate-400 group-hover:text-amber-400 mb-1 transition" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9.53 16.122a3 3 0 00-5.78 1.128 2.25 2.25 0 01-2.4 2.245 4.5 4.5 0 008.4-2.245c0-.399-.078-.78-.22-1.128zm0 0a15.998 15.998 0 003.388-1.62m-5.043-.025a15.994 15.994 0 011.622-3.395m3.42 3.42a15.995 15.995 0 004.764-4.648l3.876-5.814a1.151 1.151 0 00-1.597-1.597L14.146 6.32a15.996 15.996 0 00-4.649 4.763m3.42 3.42a6.776 6.776 0 00-3.42-3.42" />
+                </svg>
+                <span class="text-xs font-medium text-slate-200">Upload Direct Dress / Fabric Image</span>
+                <span class="text-[10px] text-slate-500 mt-0.5">Automatically uploads to Supabase cloud</span>
+              </div>
+              <input id="fabric-upload" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Dropdown: Dress Selection -->
+        <div class="space-y-1.5">
+          <label for="garment-select" class="block text-xs font-medium text-slate-300">
+            Select Garment Style to Stitch / Apply
+          </label>
+          <select
+            id="garment-select"
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400"
+          >
+            <option value="shirt">Shirt (Tailored Formal / Casual Shirt)</option>
+            <option value="pant">Pant / Trousers Only</option>
+            <option value="both" selected>Shirt + Matching Pant (Full Set)</option>
+            <option value="blazer">Blazer / Jacket (Layered over White Shirt)</option>
+            <option value="saree">Saree (Traditional Draped Saree &amp; Blouse)</option>
+            <option value="kurta">Kurta (Ethnic Kurta with Pyjama / Churidar)</option>
+            <option value="lehenga">Lehenga (Lehenga Choli with Dupatta)</option>
+            <option value="sherwani">Sherwani / Jodhpur Bandhgala Suit</option>
+          </select>
+        </div>
+
+        <!-- Optional Styling Notes -->
+        <div class="space-y-1.5">
+          <label for="custom-notes" class="block text-xs font-medium text-slate-300">
+            Extra Styling Notes <span class="text-slate-500">(Optional)</span>
+          </label>
+          <input
+            id="custom-notes"
+            type="text"
+            placeholder="e.g., pair with dark charcoal pants, slim fit, half sleeves..."
+            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-400"
+          />
+        </div>
+
+        <!-- Primary AI Generate Button -->
+        <button
+          id="generate-btn"
+          type="button"
+          class="w-full py-3 px-4 rounded-xl font-semibold text-sm text-slate-950 bg-gradient-to-r from-sky-400 via-cyan-300 to-amber-300 hover:opacity-95 active:scale-[0.99] transition shadow-lg shadow-sky-500/20 flex items-center justify-center gap-2"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+          </svg>
+          Generate Virtual Try-On &amp; Save to Cloud
+        </button>
+
+        <!-- Status / Error Message -->
+        <div id="status-box" class="hidden text-xs rounded-xl px-3.5 py-2.5 border leading-relaxed"></div>
+
+        <hr class="border-slate-800" />
+
+        <!-- Section 2: Lighting Condition Controls -->
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold text-white">2. Room Lighting Condition</h2>
+            <span id="kelvin-badge" class="text-xs font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300 border border-slate-700">
+              4600K · Neutral
+            </span>
+          </div>
+
+          <!-- Cold to Warm Slider -->
+          <div class="space-y-2">
+            <div class="flex justify-between text-xs font-medium">
+              <span class="text-sky-400">❄️ Cold Light (6500K)</span>
+              <span class="text-amber-400">Warm Night (2700K) 🔥</span>
+            </div>
+            <input
+              id="temp-slider"
+              type="range"
+              min="0"
+              max="100"
+              value="50"
+              class="temp-slider"
+              aria-label="Color temperature from cold to warm light"
+            />
+          </div>
+
+          <!-- Quick Presets -->
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" data-temp="0" data-bright="104" class="preset-btn py-2 px-2 rounded-xl text-xs font-medium bg-slate-950 hover:bg-slate-800 border border-slate-800 text-sky-300 transition">
+              ❄️ Cold Day (6500K)
+            </button>
+            <button type="button" data-temp="50" data-bright="100" class="preset-btn py-2 px-2 rounded-xl text-xs font-medium bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-200 transition">
+              ☀️ Neutral (4600K)
+            </button>
+            <button type="button" data-temp="100" data-bright="92" class="preset-btn py-2 px-2 rounded-xl text-xs font-medium bg-slate-950 hover:bg-slate-800 border border-slate-800 text-amber-300 transition">
+              🔥 Warm Night (2700K)
+            </button>
+          </div>
+
+          <!-- Ambient Brightness Slider -->
+          <div class="space-y-1.5 pt-1">
+            <div class="flex justify-between text-xs text-slate-400">
+              <span>Ambient Room Brightness</span>
+              <span id="bright-label" class="font-mono text-slate-200">100%</span>
+            </div>
+            <input id="bright-slider" type="range" min="65" max="120" value="100" class="bright-slider" aria-label="Ambient room brightness" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Panel: Live Preview Stage -->
+      <section class="lg:col-span-7 flex flex-col bg-slate-900/80 border border-slate-800 rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-xs font-medium text-slate-400">Live Outfit &amp; Lighting Preview</span>
+          <div class="flex items-center gap-2">
+            <button id="compare-btn" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 select-none transition">
+              Hold to Compare Original
+            </button>
+            <a id="download-btn" download="virtual-tryon-outfit.png" class="hidden text-xs px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 transition cursor-pointer">
+              Download Image
+            </a>
+          </div>
+        </div>
+
+        <!-- Image Stage -->
+        <div class="relative flex-1 min-h-[520px] bg-slate-950 rounded-xl overflow-hidden flex items-center justify-center border border-slate-800">
+          <img
+            id="preview-image"
+            crossorigin="anonymous"
+            alt="Outfit Lighting Preview"
+            class="max-h-[640px] w-auto object-contain select-none"
+            style="filter: url(#kelvin-filter) brightness(1);"
+          />
+
+          <div id="lighting-tint-overlay" class="pointer-events-none absolute inset-0 mix-blend-soft-light" style="background-color: transparent;"></div>
+          <div id="lighting-vignette-overlay" class="pointer-events-none absolute inset-0" style="background: radial-gradient(circle at center, transparent 55%, rgba(0,0,0,0) 100%); opacity: 0;"></div>
+
+          <div id="loading-overlay" class="hidden absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-20">
+            <div class="loader-spin mb-3"></div>
+            <p id="loading-title" class="text-sm font-semibold text-white">Uploading Image to Cloud...</p>
+            <p id="loading-sub" class="text-xs text-slate-400 mt-1 max-w-xs">
+              Syncing directly with Supabase storage.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== VIEW B: ADMIN INVENTORY & TRY-ON HISTORY PORTAL ==================== -->
+    <section id="admin-portal-view" class="hidden mt-6 space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Admin Left Column: Add Clothes to Cloud Inventory -->
+        <div class="lg:col-span-4 bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-4 h-fit">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold text-white">Upload Cloth to Cloud</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Supabase Storage</span>
+          </div>
+
+          <form id="admin-add-cloth-form" class="space-y-3.5">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Cloth / Dress Code *</label>
+              <input id="admin-cloth-code" type="text" required placeholder="e.g., SH-104 or KRT-205" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white uppercase font-mono focus:outline-none focus:border-amber-400" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Fabric / Outfit Name *</label>
+              <input id="admin-cloth-name" type="text" required placeholder="e.g., Royal Gold Sequined Silk" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Default Category</label>
+              <select id="admin-cloth-category" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400">
+                <option value="both">Shirt + Pant Set</option>
+                <option value="shirt">Shirt Piece</option>
+                <option value="blazer">Blazer / Suit Piece</option>
+                <option value="kurta">Kurta / Churidar</option>
+                <option value="saree">Saree</option>
+                <option value="lehenga">Lehenga</option>
+                <option value="sherwani">Sherwani / Jodhpur</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Upload Cloth / Dress Photo *</label>
+              <label for="admin-cloth-file" class="flex flex-col items-center justify-center h-36 rounded-xl border-2 border-dashed border-slate-700 hover:border-amber-400 bg-slate-950/60 cursor-pointer overflow-hidden transition">
+                <img id="admin-cloth-preview" class="hidden w-full h-full object-contain" alt="New inventory cloth preview" />
+                <div id="admin-cloth-placeholder" class="text-center p-3">
+                  <span class="text-xs font-medium text-slate-200 block">Select Fabric / Dress Image</span>
+                  <span class="text-[10px] text-slate-500">Uploads directly to inventory-images bucket</span>
+                </div>
+                <input id="admin-cloth-file" type="file" accept="image/*" required class="hidden" />
+              </label>
+            </div>
+
+            <button id="admin-save-cloth-btn" type="submit" class="w-full py-2.5 rounded-xl font-semibold text-xs text-slate-950 bg-gradient-to-r from-amber-400 to-orange-300 hover:opacity-95 transition">
+              + Upload &amp; Save to Cloud Inventory
+            </button>
+          </form>
+
+          <div id="admin-status-box" class="hidden text-xs rounded-xl px-3 py-2 border"></div>
+        </div>
+
+        <!-- Admin Right Column: Manage Cloud Inventory + View All Generated & Uploaded Images -->
+        <div class="lg:col-span-8 space-y-6">
+
+          <!-- Inventory Cards -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-white">Cloud Clothes Inventory</h2>
+                <p class="text-xs text-slate-400">Synced live across all devices from Supabase.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="admin-inv-count" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300">0 Items</span>
+                <button id="admin-refresh-inv-btn" type="button" class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <div id="admin-inventory-list" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3"></div>
+          </div>
+
+          <!-- All Created & Uploaded Images Gallery -->
+          <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-5">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="text-base font-semibold text-white">All Created &amp; Uploaded Cloud Images</h2>
+                <p class="text-xs text-slate-400">Includes all AI try-on results, uploaded person photos, and direct dress uploads.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="admin-history-count" class="text-xs font-mono px-2.5 py-1 rounded-lg bg-slate-800 text-sky-300">0 Images</span>
+                <button id="admin-refresh-gallery-btn" type="button" class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            <div id="admin-tryon-gallery" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4"></div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // ==================== SUPABASE CLOUD CONFIGURATION ====================
+    const SUPABASE_URL = "https://domvxenemfepefqhyioz.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_JfVx1I9OMaJgRtKWls5lxg_yjRjG1uU";
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const STORAGE_SESSION = "vto_cloud_session_v1";
+
+    // ==================== STATE ====================
+    let currentUser = null;
+    let cloudInventoryCache = [];
+    let personBase64 = null;
+    let personMime = "image/jpeg";
+    let fabricMode = "inventory"; // "inventory" or "upload"
+    let selectedInventoryItem = null;
+    let uploadedFabricBase64 = null;
+    let uploadedFabricMime = "image/jpeg";
+    let adminNewClothFile = null;
+    let isComparing = false;
+
+    // ==================== DOM REFERENCES ====================
+    const authScreen = document.getElementById("auth-screen");
+    const appShell = document.getElementById("app-shell");
+    const authAlert = document.getElementById("auth-alert");
+
+    const tabUserLogin = document.getElementById("tab-user-login");
+    const tabUserRegister = document.getElementById("tab-user-register");
+    const tabAdminLogin = document.getElementById("tab-admin-login");
+
+    const formUserLogin = document.getElementById("form-user-login");
+    const formUserRegister = document.getElementById("form-user-register");
+    const formAdminLogin = document.getElementById("form-admin-login");
+
+    const roleBadge = document.getElementById("role-badge");
+    const welcomeSubtitle = document.getElementById("welcome-subtitle");
+    const adminNavTabs = document.getElementById("admin-nav-tabs");
+    const navAdminDashboard = document.getElementById("nav-admin-dashboard");
+    const navTryonStudio = document.getElementById("nav-tryon-studio");
+    const logoutBtn = document.getElementById("logout-btn");
+
+    const userStudioView = document.getElementById("user-studio-view");
+    const adminPortalView = document.getElementById("admin-portal-view");
+
+    const apiKeyInput = document.getElementById("api-key-input");
+    const saveKeyBtn = document.getElementById("save-key-btn");
+
+    // Try-On Controls
+    const personUpload = document.getElementById("person-upload");
+    const personThumb = document.getElementById("person-thumb");
+    const personPlaceholder = document.getElementById("person-placeholder");
+    const personCloudTag = document.getElementById("person-cloud-tag");
+
+    const modeInventoryBtn = document.getElementById("mode-inventory-btn");
+    const modeUploadBtn = document.getElementById("mode-upload-btn");
+    const sourceInventoryBox = document.getElementById("source-inventory-box");
+    const sourceUploadBox = document.getElementById("source-upload-box");
+
+    const inventoryCodeInput = document.getElementById("inventory-code-input");
+    const applyCodeBtn = document.getElementById("apply-code-btn");
+    const refreshUserInvBtn = document.getElementById("refresh-user-inv-btn");
+    const userInventoryGrid = document.getElementById("user-inventory-grid");
+    const selectedInvBanner = document.getElementById("selected-inv-banner");
+    const selectedInvImg = document.getElementById("selected-inv-img");
+    const selectedInvCode = document.getElementById("selected-inv-code");
+    const selectedInvName = document.getElementById("selected-inv-name");
+
+    const fabricUpload = document.getElementById("fabric-upload");
+    const fabricThumb = document.getElementById("fabric-thumb");
+    const fabricPlaceholder = document.getElementById("fabric-placeholder");
+    const fabricCloudTag = document.getElementById("fabric-cloud-tag");
+
+    const garmentSelect = document.getElementById("garment-select");
+    const customNotes = document.getElementById("custom-notes");
+    const generateBtn = document.getElementById("generate-btn");
+    const statusBox = document.getElementById("status-box");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    const loadingTitle = document.getElementById("loading-title");
+    const loadingSub = document.getElementById("loading-sub");
+    const previewImage = document.getElementById("preview-image");
+    const downloadBtn = document.getElementById("download-btn");
+
+    // Lighting Controls
+    const tempSlider = document.getElementById("temp-slider");
+    const brightSlider = document.getElementById("bright-slider");
+    const kelvinBadge = document.getElementById("kelvin-badge");
+    const brightLabel = document.getElementById("bright-label");
+    const kelvinMatrix = document.getElementById("kelvin-matrix");
+    const tintOverlay = document.getElementById("lighting-tint-overlay");
+    const vignetteOverlay = document.getElementById("lighting-vignette-overlay");
+    const compareBtn = document.getElementById("compare-btn");
+    const presetBtns = document.querySelectorAll(".preset-btn");
+
+    // Admin Controls
+    const adminAddClothForm = document.getElementById("admin-add-cloth-form");
+    const adminClothCode = document.getElementById("admin-cloth-code");
+    const adminClothName = document.getElementById("admin-cloth-name");
+    const adminClothCategory = document.getElementById("admin-cloth-category");
+    const adminClothFile = document.getElementById("admin-cloth-file");
+    const adminClothPreview = document.getElementById("admin-cloth-preview");
+    const adminClothPlaceholder = document.getElementById("admin-cloth-placeholder");
+    const adminSaveClothBtn = document.getElementById("admin-save-cloth-btn");
+    const adminStatusBox = document.getElementById("admin-status-box");
+    const adminInventoryList = document.getElementById("admin-inventory-list");
+    const adminInvCount = document.getElementById("admin-inv-count");
+    const adminRefreshInvBtn = document.getElementById("admin-refresh-inv-btn");
+    const adminTryonGallery = document.getElementById("admin-tryon-gallery");
+    const adminHistoryCount = document.getElementById("admin-history-count");
+    const adminRefreshGalleryBtn = document.getElementById("admin-refresh-gallery-btn");
+
+    // ==================== AUTHENTICATION LOGIC (CLOUD) ====================
+    function showAuthAlert(msg, isError = true) {
+      authAlert.textContent = msg;
+      authAlert.classList.remove("hidden", "bg-red-950/70", "border-red-700", "text-red-200", "bg-emerald-950/70", "border-emerald-700", "text-emerald-200");
+      if (isError) {
+        authAlert.classList.add("bg-red-950/70", "border-red-700", "text-red-200");
+      } else {
+        authAlert.classList.add("bg-emerald-950/70", "border-emerald-700", "text-emerald-200");
+      }
+    }
+
+    function switchAuthTab(tab) {
+      authAlert.classList.add("hidden");
+      [tabUserLogin, tabUserRegister, tabAdminLogin].forEach((b) => {
+        b.classList.remove("bg-slate-800", "text-white", "text-amber-300");
+        b.classList.add("text-slate-400");
+      });
+      [formUserLogin, formUserRegister, formAdminLogin].forEach((f) => f.classList.add("hidden"));
+
+      if (tab === "login") {
+        tabUserLogin.classList.add("bg-slate-800", "text-white");
+        tabUserLogin.classList.remove("text-slate-400");
+        formUserLogin.classList.remove("hidden");
+      } else if (tab === "register") {
+        tabUserRegister.classList.add("bg-slate-800", "text-white");
+        tabUserRegister.classList.remove("text-slate-400");
+        formUserRegister.classList.remove("hidden");
+      } else {
+        tabAdminLogin.classList.add("bg-slate-800", "text-amber-300");
+        tabAdminLogin.classList.remove("text-slate-400");
+        formAdminLogin.classList.remove("hidden");
+      }
+    }
+
+    tabUserLogin.addEventListener("click", () => switchAuthTab("login"));
+    tabUserRegister.addEventListener("click", () => switchAuthTab("register"));
+    tabAdminLogin.addEventListener("click", () => switchAuthTab("admin"));
+
+    // User Login Submit
+    formUserLogin.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const uname = document.getElementById("login-username").value.trim().toLowerCase();
+      const pwd = document.getElementById("login-password").value;
+
+      if (uname === "user" && pwd === "user123") {
+        enterSession({ name: "Demo Customer", username: "user", role: "user" });
+        return;
+      }
+
+      const btn = document.getElementById("user-login-btn");
+      btn.disabled = true;
+      btn.textContent = "Checking Cloud Account...";
+
+      try {
+        const { data, error } = await sb
+          .from("app_users")
+          .select("*")
+          .ilike("username", uname)
+          .eq("password", pwd)
+          .maybeSingle();
+
+        if (error) throw error;
+        if (!data) {
+          showAuthAlert("Invalid username or password. Try demo: user / user123 or register.");
+          return;
+        }
+        enterSession({ name: data.name, username: data.username, role: data.role || "user" });
+      } catch (err) {
+        showAuthAlert(`Cloud login error: ${err.message}. Verify your app_users table in Supabase.`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Login to Try-On Studio";
+      }
+    });
+
+    // User Registration Submit
+    formUserRegister.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("reg-name").value.trim();
+      const username = document.getElementById("reg-username").value.trim();
+      const password = document.getElementById("reg-password").value;
+
+      if (password.length < 4) {
+        showAuthAlert("Password must be at least 4 characters.");
+        return;
+      }
+
+      const btn = document.getElementById("user-reg-btn");
+      btn.disabled = true;
+      btn.textContent = "Creating Cloud Account...";
+
+      try {
+        const { data: existing } = await sb
+          .from("app_users")
+          .select("username")
+          .ilike("username", username)
+          .maybeSingle();
+
+        if (existing) {
+          showAuthAlert("Username already exists in cloud. Please login or pick another username.");
+          return;
+        }
+
+        const { error } = await sb.from("app_users").insert({
+          name,
+          username,
+          password,
+          role: "user"
+        });
+
+        if (error) throw error;
+        enterSession({ name, username, role: "user" });
+      } catch (err) {
+        showAuthAlert(`Registration failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Create Cloud Account & Enter";
+      }
+    });
+
+    // Admin Login Submit
+    formAdminLogin.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const adminId = document.getElementById("admin-username").value.trim().toLowerCase();
+      const adminPwd = document.getElementById("admin-password").value;
+
+      if (adminId === "admin" && adminPwd === "admin123") {
+        enterSession({ name: "Store Administrator", username: "admin", role: "admin" });
+      } else {
+        showAuthAlert("Invalid Admin credentials. Default: admin / admin123");
+      }
+    });
+
+    async function enterSession(user) {
+      currentUser = user;
+      localStorage.setItem(STORAGE_SESSION, JSON.stringify(user));
+      authScreen.classList.add("hidden");
+      appShell.classList.remove("hidden");
+
+      welcomeSubtitle.textContent = `Logged in as ${user.name} (@${user.username})`;
+      await loadCloudInventory();
+
+      if (user.role === "admin") {
+        roleBadge.textContent = "Admin";
+        roleBadge.className = "text-[11px] font-semibold uppercase px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40";
+        adminNavTabs.classList.remove("hidden");
+        showAdminView("admin");
+      } else {
+        roleBadge.textContent = "Customer";
+        roleBadge.className = "text-[11px] font-semibold uppercase px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30";
+        adminNavTabs.classList.add("hidden");
+        userStudioView.classList.remove("hidden");
+        adminPortalView.classList.add("hidden");
+      }
+    }
+
+    async function showAdminView(target) {
+      if (target === "admin") {
+        adminPortalView.classList.remove("hidden");
+        userStudioView.classList.add("hidden");
+        navAdminDashboard.classList.add("bg-amber-400", "text-slate-950", "font-semibold");
+        navAdminDashboard.classList.remove("text-slate-300");
+        navTryonStudio.classList.remove("bg-amber-400", "text-slate-950", "font-semibold");
+        navTryonStudio.classList.add("text-slate-300");
+        await loadCloudInventory();
+        await loadCloudGallery();
+      } else {
+        userStudioView.classList.remove("hidden");
+        adminPortalView.classList.add("hidden");
+        navTryonStudio.classList.add("bg-amber-400", "text-slate-950", "font-semibold");
+        navTryonStudio.classList.remove("text-slate-300");
+        navAdminDashboard.classList.remove("bg-amber-400", "text-slate-950", "font-semibold");
+        navAdminDashboard.classList.add("text-slate-300");
+        await loadCloudInventory();
+      }
+    }
+
+    navAdminDashboard.addEventListener("click", () => showAdminView("admin"));
+    navTryonStudio.addEventListener("click", () => showAdminView("studio"));
+
+    logoutBtn.addEventListener("click", () => {
+      currentUser = null;
+      localStorage.removeItem(STORAGE_SESSION);
+      appShell.classList.add("hidden");
+      authScreen.classList.remove("hidden");
+      switchAuthTab("login");
+    });
+
+    // Restore active session on page reload
+    const existingSession = localStorage.getItem(STORAGE_SESSION);
+    if (existingSession) {
+      try {
+        enterSession(JSON.parse(existingSession));
+      } catch (e) {
+        localStorage.removeItem(STORAGE_SESSION);
+      }
+    }
+
+    // ==================== GEMINI API KEY SETUP ====================
+    const savedKey = localStorage.getItem("gemini_tryon_api_key");
+    if (savedKey) apiKeyInput.value = savedKey;
+
+    saveKeyBtn.addEventListener("click", () => {
+      const val = apiKeyInput.value.trim();
+      if (val) {
+        localStorage.setItem("gemini_tryon_api_key", val);
+        showStatus("Gemini API key saved in your browser.", "success");
+      }
+    });
+
+    // ==================== IMAGE HELPERS ====================
+    function fileToCompressedBlobAndDataUrl(file, maxDim = 1080, quality = 0.88) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width > height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            canvas.toBlob((blob) => resolve({ blob, dataUrl }), "image/jpeg", quality);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function imageUrlToBase64(url) {
+      const response = await fetch(url);
+      const blob = await response.blob();
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const dataUrl = reader.result;
+          resolve({
+            base64: dataUrl.split(",")[1],
+            mime: blob.type || "image/jpeg"
+          });
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function base64ToBlob(base64, mimeType = "image/png") {
+      const byteChars = atob(base64);
+      const byteNumbers = new Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) {
+        byteNumbers[i] = byteChars.charCodeAt(i);
+      }
+      return new Blob([new Uint8Array(byteNumbers)], { type: mimeType });
+    }
+
+    // Helper: Upload any local file directly to Supabase cloud storage & record it
+    async function uploadLocalFileDirectlyToCloud(blob, prefixTag, garmentCategory) {
+      const uname = currentUser ? currentUser.username : "guest";
+      const filePath = `${prefixTag.toLowerCase()}-${uname}-${Date.now()}.jpg`;
+
+      const { error: uploadErr } = await sb.storage
+        .from("tryon-results")
+        .upload(filePath, blob, { contentType: "image/jpeg" });
+
+      if (uploadErr) throw uploadErr;
+
+      const { data: pubUrl } = sb.storage.from("tryon-results").getPublicUrl(filePath);
+
+      const { error: dbErr } = await sb.from("tryon_history").insert({
+        username: uname,
+        fabric_code: prefixTag,
+        garment_type: garmentCategory,
+        image_url: pubUrl.publicUrl
+      });
+
+      if (dbErr) throw dbErr;
+      return pubUrl.publicUrl;
+    }
+
+    // ==================== CLOUD CLOTHES INVENTORY (SUPABASE) ====================
+    async function loadCloudInventory() {
+      userInventoryGrid.innerHTML = `<p class="col-span-3 text-[11px] text-slate-400 py-3 text-center">Loading cloud inventory...</p>`;
+      try {
+        const { data, error } = await sb
+          .from("clothes_inventory")
+          .select("*")
+          .order("created_at", { ascending: false });
+
+        if (error) throw error;
+        cloudInventoryCache = data || [];
+        renderUserInventoryGrid();
+        renderAdminInventory();
+      } catch (err) {
+        userInventoryGrid.innerHTML = `<p class="col-span-3 text-[11px] text-red-300 py-3 text-center">Cloud error: ${err.message}</p>`;
+      }
+    }
+
+    function renderUserInventoryGrid() {
+      userInventoryGrid.innerHTML = "";
+      if (cloudInventoryCache.length === 0) {
+        userInventoryGrid.innerHTML = `<p class="col-span-3 text-[11px] text-slate-500 py-3 text-center">No inventory items yet. Ask Admin to upload clothes.</p>`;
+        return;
+      }
+
+      cloudInventoryCache.forEach((item) => {
+        const isSelected = selectedInventoryItem && selectedInventoryItem.code === item.code;
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `group text-left rounded-lg overflow-hidden border transition bg-slate-900 ${
+          isSelected ? "border-amber-400 ring-1 ring-amber-400" : "border-slate-800 hover:border-slate-600"
+        }`;
+        card.innerHTML = `
+          <img src="${item.image_url}" crossorigin="anonymous" alt="${item.name}" class="w-full h-16 object-cover" />
+          <div class="p-1.5">
+            <div class="text-[10px] font-mono font-bold text-amber-300 truncate">${item.code}</div>
+            <div class="text-[10px] text-slate-400 truncate">${item.name}</div>
+          </div>
+        `;
+        card.addEventListener("click", () => selectInventoryCloth(item.code));
+        userInventoryGrid.appendChild(card);
+      });
+    }
+
+    function selectInventoryCloth(codeInput) {
+      const cleanCode = codeInput.trim().toUpperCase();
+      const found = cloudInventoryCache.find((i) => i.code.toUpperCase() === cleanCode);
+      if (!found) {
+        showStatus(`Dress code "${cleanCode}" not found in cloud inventory.`, "error");
+        return;
+      }
+
+      selectedInventoryItem = found;
+      inventoryCodeInput.value = found.code;
+      selectedInvImg.src = found.image_url;
+      selectedInvCode.textContent = `Code: ${found.code}`;
+      selectedInvName.textContent = found.name;
+      selectedInvBanner.classList.remove("hidden");
+
+      if (found.category && garmentSelect.querySelector(`option[value="${found.category}"]`)) {
+        garmentSelect.value = found.category;
+      }
+      renderUserInventoryGrid();
+      showStatus(`Loaded cloud inventory item ${found.code} (${found.name}).`, "success");
+    }
+
+    applyCodeBtn.addEventListener("click", () => {
+      if (inventoryCodeInput.value.trim()) {
+        selectInventoryCloth(inventoryCodeInput.value);
+      }
+    });
+
+    refreshUserInvBtn.addEventListener("click", loadCloudInventory);
+
+    // Toggle between Inventory Code and Direct Upload
+    modeInventoryBtn.addEventListener("click", () => {
+      fabricMode = "inventory";
+      modeInventoryBtn.classList.add("bg-amber-400", "text-slate-950", "font-semibold");
+      modeInventoryBtn.classList.remove("text-slate-400");
+      modeUploadBtn.classList.remove("bg-amber-400", "text-slate-950", "font-semibold");
+      modeUploadBtn.classList.add("text-slate-400");
+      sourceInventoryBox.classList.remove("hidden");
+      sourceUploadBox.classList.add("hidden");
+    });
+
+    modeUploadBtn.addEventListener("click", () => {
+      fabricMode = "upload";
+      modeUploadBtn.classList.add("bg-amber-400", "text-slate-950", "font-semibold");
+      modeUploadBtn.classList.remove("text-slate-400");
+      modeInventoryBtn.classList.remove("bg-amber-400", "text-slate-950", "font-semibold");
+      modeInventoryBtn.classList.add("text-slate-400");
+      sourceUploadBox.classList.remove("hidden");
+      sourceInventoryBox.classList.add("hidden");
+    });
+
+    // ==================== ADMIN CLOUD INVENTORY & GALLERY ====================
+    function showAdminStatus(msg, isError = false) {
+      adminStatusBox.textContent = msg;
+      adminStatusBox.classList.remove("hidden", "bg-red-950/70", "border-red-700", "text-red-200", "bg-emerald-950/70", "border-emerald-700", "text-emerald-200");
+      if (isError) {
+        adminStatusBox.classList.add("bg-red-950/70", "border-red-700", "text-red-200");
+      } else {
+        adminStatusBox.classList.add("bg-emerald-950/70", "border-emerald-700", "text-emerald-200");
+      }
+    }
+
+    adminClothFile.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      adminNewClothFile = file;
+      adminClothPreview.src = URL.createObjectURL(file);
+      adminClothPreview.classList.remove("hidden");
+      adminClothPlaceholder.classList.add("hidden");
+    });
+
+    adminAddClothForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!adminNewClothFile) {
+        showAdminStatus("Please select a cloth or dress image first.", true);
+        return;
+      }
+
+      const code = adminClothCode.value.trim().toUpperCase();
+      const name = adminClothName.value.trim();
+      const category = adminClothCategory.value;
+
+      adminSaveClothBtn.disabled = true;
+      adminSaveClothBtn.textContent = "Uploading to Supabase Cloud...";
+      adminStatusBox.classList.add("hidden");
+
+      try {
+        const { blob } = await fileToCompressedBlobAndDataUrl(adminNewClothFile, 900, 0.85);
+        const filePath = `${code}-${Date.now()}.jpg`;
+
+        const { error: uploadError } = await sb.storage
+          .from("inventory-images")
+          .upload(filePath, blob, { contentType: "image/jpeg", upsert: true });
+
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = sb.storage.from("inventory-images").getPublicUrl(filePath);
+
+        const { error: dbError } = await sb.from("clothes_inventory").upsert({
+          code,
+          name,
+          category,
+          image_url: urlData.publicUrl
+        });
+
+        if (dbError) throw dbError;
+
+        adminAddClothForm.reset();
+        adminNewClothFile = null;
+        adminClothPreview.classList.add("hidden");
+        adminClothPlaceholder.classList.remove("hidden");
+        showAdminStatus(`Saved ${code} to Supabase cloud inventory!`, false);
+        await loadCloudInventory();
+      } catch (err) {
+        showAdminStatus(`Upload failed: ${err.message}`, true);
+      } finally {
+        adminSaveClothBtn.disabled = false;
+        adminSaveClothBtn.textContent = "+ Upload & Save to Cloud Inventory";
+      }
+    });
+
+    function renderAdminInventory() {
+      adminInvCount.textContent = `${cloudInventoryCache.length} Items`;
+      adminInventoryList.innerHTML = "";
+
+      if (cloudInventoryCache.length === 0) {
+        adminInventoryList.innerHTML = `<p class="col-span-full text-xs text-slate-500 py-6 text-center">Cloud inventory is empty. Upload your first dress piece on the left.</p>`;
+        return;
+      }
+
+      cloudInventoryCache.forEach((item) => {
+        const div = document.createElement("div");
+        div.className = "bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col";
+        div.innerHTML = `
+          <img src="${item.image_url}" alt="${item.name}" class="w-full h-32 object-cover" />
+          <div class="p-2.5 flex-1 flex flex-col justify-between space-y-2">
+            <div>
+              <span class="text-xs font-mono font-bold text-amber-300 block">${item.code}</span>
+              <span class="text-xs text-slate-200 line-clamp-1">${item.name}</span>
+              <span class="text-[10px] text-slate-500 uppercase">${item.category}</span>
+            </div>
+            <button data-del-code="${item.code}" type="button" class="w-full py-1 rounded-lg bg-red-950/60 hover:bg-red-900/70 text-red-300 border border-red-800/50 text-[11px] transition">
+              Delete
+            </button>
+          </div>
+        `;
+        div.querySelector("[data-del-code]").addEventListener("click", async () => {
+          try {
+            const { error } = await sb.from("clothes_inventory").delete().eq("code", item.code);
+            if (error) throw error;
+            await loadCloudInventory();
+          } catch (err) {
+            showAdminStatus(`Delete failed: ${err.message}`, true);
+          }
+        });
+        adminInventoryList.appendChild(div);
+      });
+    }
+
+    async function loadCloudGallery() {
+      adminTryonGallery.innerHTML = `<p class="col-span-full text-xs text-slate-400 py-6 text-center">Loading cloud gallery...</p>`;
+      try {
+        const { data, error } = await sb
+          .from("tryon_history")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40);
+
+        if (error) throw error;
+        const history = data || [];
+        adminHistoryCount.textContent = `${history.length} Images`;
+        adminTryonGallery.innerHTML = "";
+
+        if (history.length === 0) {
+          adminTryonGallery.innerHTML = `<p class="col-span-full text-xs text-slate-500 py-8 text-center">No images in cloud yet. Upload a person/dress photo or generate a try-on.</p>`;
+          return;
+        }
+
+        history.forEach((rec) => {
+          const dateStr = rec.created_at ? new Date(rec.created_at).toLocaleString() : "";
+          const isDirectPhoto = rec.fabric_code === "PERSON-PHOTO" || rec.fabric_code === "DRESS-PHOTO";
+          const badgeClass = isDirectPhoto
+            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded"
+            : "text-amber-300";
+
+          const card = document.createElement("div");
+          card.className = "bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col";
+          card.innerHTML = `
+            <img src="${rec.image_url}" alt="Cloud image" class="w-full h-64 object-contain bg-black" />
+            <div class="p-3 space-y-1 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-semibold text-sky-300">@${rec.username}</span>
+                <span class="font-mono text-[10px] ${badgeClass}">${rec.fabric_code}</span>
+              </div>
+              <div class="text-[11px] text-slate-400">Type: <span class="text-slate-200 uppercase">${rec.garment_type}</span></div>
+              <div class="text-[10px] text-slate-500">${dateStr}</div>
+              <a href="${rec.image_url}" target="_blank" download="cloud-${rec.fabric_code}.jpg" class="mt-2 inline-block w-full text-center py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] transition">
+                Open / Download Full Image
+              </a>
+            </div>
+          `;
+          adminTryonGallery.appendChild(card);
+        });
+      } catch (err) {
+        adminTryonGallery.innerHTML = `<p class="col-span-full text-xs text-red-300 py-6 text-center">Gallery load error: ${err.message}</p>`;
+      }
+    }
+
+    adminRefreshInvBtn.addEventListener("click", loadCloudInventory);
+    adminRefreshGalleryBtn.addEventListener("click", loadCloudGallery);
+
+    // ==================== STARTER PREVIEW CANVAS ====================
+    (function initStarterPreview() {
+      const canvas = document.createElement("canvas");
+      canvas.width = 720;
+      canvas.height = 960;
+      const ctx = canvas.getContext("2d");
+
+      const grad = ctx.createLinearGradient(0, 0, 0, 960);
+      grad.addColorStop(0, "#1e293b");
+      grad.addColorStop(1, "#0f172a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 720, 960);
+
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(36, 36, 648, 888);
+
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 28px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Upload Person + Pick Dress Code", 360, 440);
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "20px sans-serif";
+      ctx.fillText("Uploaded photos auto-save straight to Cloud", 360, 480);
+      ctx.fillText("Test Cold ↔ Warm room lighting below", 360, 515);
+
+      previewImage.src = canvas.toDataURL("image/png");
+    })();
+
+    // ==================== AUTOMATIC CLOUD UPLOAD ON LOCAL FILE SELECT ====================
+    // 1. Person Image Upload -> Immediately uploads to Supabase Cloud Storage
+    personUpload.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      personCloudTag.classList.add("hidden");
+      loadingOverlay.classList.remove("hidden");
+      loadingTitle.textContent = "Uploading Person Photo to Cloud...";
+      loadingSub.textContent = "Saving your photo directly to Supabase storage.";
+
+      try {
+        const { blob, dataUrl } = await fileToCompressedBlobAndDataUrl(file, 1080, 0.88);
+        personBase64 = dataUrl.split(",")[1];
+        personMime = "image/jpeg";
+        personThumb.src = dataUrl;
+        personThumb.classList.remove("hidden");
+        personPlaceholder.classList.add("hidden");
+        previewImage.src = dataUrl;
+        downloadBtn.href = dataUrl;
+        downloadBtn.classList.remove("hidden");
+
+        await uploadLocalFileDirectlyToCloud(blob, "PERSON-PHOTO", "person");
+        personCloudTag.classList.remove("hidden");
+        showStatus("Person photo uploaded directly to Cloud! Test Cold ↔ Warm lighting or pick a dress.", "success");
+      } catch (err) {
+        showStatus(`Person photo loaded locally, but cloud upload failed: ${err.message}`, "error");
+      } finally {
+        loadingOverlay.classList.add("hidden");
+      }
+    });
+
+    // 2. Direct Dress / Fabric Image Upload -> Immediately uploads to Supabase Cloud Storage
+    fabricUpload.addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      fabricCloudTag.classList.add("hidden");
+      loadingOverlay.classList.remove("hidden");
+      loadingTitle.textContent = "Uploading Dress Image to Cloud...";
+      loadingSub.textContent = "Saving dress / fabric image directly to Supabase storage.";
+
+      try {
+        const { blob, dataUrl } = await fileToCompressedBlobAndDataUrl(file, 1024, 0.88);
+        uploadedFabricBase64 = dataUrl.split(",")[1];
+        uploadedFabricMime = "image/jpeg";
+        fabricThumb.src = dataUrl;
+        fabricThumb.classList.remove("hidden");
+        fabricPlaceholder.classList.add("hidden");
+
+        await uploadLocalFileDirectlyToCloud(blob, "DRESS-PHOTO", garmentSelect.value);
+        fabricCloudTag.classList.remove("hidden");
+        showStatus("Dress / fabric photo uploaded directly to Cloud!", "success");
+      } catch (err) {
+        showStatus(`Dress photo loaded locally, but cloud upload failed: ${err.message}`, "error");
+      } finally {
+        loadingOverlay.classList.add("hidden");
+      }
+    });
+
+    function showStatus(msg, type = "info") {
+      statusBox.textContent = msg;
+      statusBox.classList.remove(
+        "hidden",
+        "bg-red-950/70", "border-red-700", "text-red-200",
+        "bg-emerald-950/70", "border-emerald-700", "text-emerald-200",
+        "bg-sky-950/70", "border-sky-700", "text-sky-200"
+      );
+      if (type === "error") {
+        statusBox.classList.add("bg-red-950/70", "border-red-700", "text-red-200");
+      } else if (type === "success") {
+        statusBox.classList.add("bg-emerald-950/70", "border-emerald-700", "text-emerald-200");
+      } else {
+        statusBox.classList.add("bg-sky-950/70", "border-sky-700", "text-sky-200");
+      }
+    }
+
+    // ==================== GEMINI VIRTUAL TRY-ON + CLOUD UPLOAD ====================
+    function buildPrompt(garmentType, extraNotes) {
+      const garmentInstructions = {
+        shirt: "Tailor the fabric from the second image into a well-fitted button-down shirt worn by the person in the first image. Pair it with clean, complementary solid trousers.",
+        pant: "Tailor the fabric from the second image into well-fitted formal trousers/pants worn by the person in the first image, keeping their upper shirt neat and complementary.",
+        both: "Tailor the fabric from the second image into a coordinated shirt and matching complementary trousers/pants worn by the person in the first image.",
+        blazer: "Tailor the fabric from the second image into a structured, well-fitted blazer/jacket worn open over a crisp solid white button-down shirt and dark trousers on the person in the first image.",
+        saree: "Drape the fabric/design from the second image as an elegant traditional saree with a matching blouse on the person in the first image, preserving natural pleats and fall.",
+        kurta: "Tailor the fabric from the second image into a stylish, well-fitted ethnic kurta paired with matching pyjama/churidar trousers worn by the person in the first image.",
+        lehenga: "Tailor the fabric from the second image into a traditional lehenga choli set with a coordinating dupatta worn by the person in the first image.",
+        sherwani: "Tailor the fabric from the second image into a regal, well-fitted Jodhpur bandhgala / sherwani suit paired with complementary trousers on the person in the first image."
+      };
+
+      const baseRule =
+        "Virtual try-on edit: Keep the exact person, face, skin tone, hair, pose, hand position, and background room/cabin from the first image completely unchanged. " +
+        "Apply realistic fabric folds, natural shadows, and exact pattern scale from the second image. ";
+
+      const notesPart = extraNotes ? ` Additional styling details: ${extraNotes}.` : "";
+      return baseRule + (garmentInstructions[garmentType] || garmentInstructions.both) + notesPart;
+    }
+
+    generateBtn.addEventListener("click", async () => {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        showStatus("Please enter your Gemini API key (AIzaSy...) at the top right first.", "error");
+        apiKeyInput.focus();
+        return;
+      }
+      if (!personBase64) {
+        showStatus("Please upload a Person Photo first.", "error");
+        return;
+      }
+
+      loadingOverlay.classList.remove("hidden");
+      generateBtn.disabled = true;
+      statusBox.classList.add("hidden");
+
+      try {
+        let activeFabricBase64 = null;
+        let activeFabricMime = "image/jpeg";
+        let usedFabricCode = "DIRECT-UPLOAD";
+
+        if (fabricMode === "inventory") {
+          if (!selectedInventoryItem) {
+            throw new Error("Please enter a valid Dress Code or select a cloth swatch from the cloud inventory.");
+          }
+          loadingTitle.textContent = "1/3 · Fetching Cloud Fabric Swatch...";
+          loadingSub.textContent = `Loading ${selectedInventoryItem.code} from Supabase storage.`;
+          const fetched = await imageUrlToBase64(selectedInventoryItem.image_url);
+          activeFabricBase64 = fetched.base64;
+          activeFabricMime = fetched.mime;
+          usedFabricCode = selectedInventoryItem.code;
+        } else {
+          if (!uploadedFabricBase64) {
+            throw new Error("Please upload a Direct Dress / Fabric Image.");
+          }
+          activeFabricBase64 = uploadedFabricBase64;
+          activeFabricMime = uploadedFabricMime;
+        }
+
+        loadingTitle.textContent = "2/3 · Stitching Outfit with Gemini AI...";
+        loadingSub.textContent = "Tailoring the selected garment onto your photo.";
+
+        const promptText = buildPrompt(garmentSelect.value, customNotes.value.trim());
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+        const payload = {
+          contents: [
+            {
+              parts: [
+                { text: promptText },
+                { inlineData: { mimeType: personMime, data: personBase64 } },
+                { inlineData: { mimeType: activeFabricMime, data: activeFabricBase64 } }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseModalities: ["IMAGE"]
+          }
+        };
+
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error?.message || `Gemini API Error (${response.status})`);
+        }
+
+        const parts = data.candidates?.[0]?.content?.parts || [];
+        const imagePart = parts.find((p) => p.inlineData && p.inlineData.data);
+        if (!imagePart) {
+          throw new Error("Gemini did not return an image. Check API key billing or try a clearer photo.");
+        }
+
+        const outMime = imagePart.inlineData.mimeType || "image/png";
+        const outBase64 = imagePart.inlineData.data;
+        const outDataUrl = `data:${outMime};base64,${outBase64}`;
+
+        previewImage.src = outDataUrl;
+        downloadBtn.href = outDataUrl;
+        downloadBtn.classList.remove("hidden");
+
+        // Upload generated image to Supabase tryon-results bucket & save record to tryon_history
+        loadingTitle.textContent = "3/3 · Saving Result to Cloud...";
+        loadingSub.textContent = "Syncing generated outfit to Admin Gallery.";
+
+        const outBlob = base64ToBlob(outBase64, outMime);
+        const ext = outMime.includes("jpeg") ? "jpg" : "png";
+        const resultPath = `ai-${currentUser ? currentUser.username : "guest"}-${Date.now()}.${ext}`;
+
+        const { error: upErr } = await sb.storage
+          .from("tryon-results")
+          .upload(resultPath, outBlob, { contentType: outMime });
+
+        if (!upErr) {
+          const { data: pubUrl } = sb.storage.from("tryon-results").getPublicUrl(resultPath);
+          await sb.from("tryon_history").insert({
+            username: currentUser ? currentUser.username : "guest",
+            fabric_code: usedFabricCode,
+            garment_type: garmentSelect.value,
+            image_url: pubUrl.publicUrl
+          });
+        }
+
+        showStatus("Outfit generated & synced to Supabase cloud! Slide Cold ↔ Warm below to test lighting.", "success");
+      } catch (err) {
+        showStatus(`Generation failed: ${err.message}`, "error");
+      } finally {
+        loadingOverlay.classList.add("hidden");
+        generateBtn.disabled = false;
+      }
+    });
+
+    // ==================== REAL-TIME COLD-TO-WARM LIGHTING ENGINE ====================
+    function updateLighting() {
+      if (isComparing) {
+        kelvinMatrix.setAttribute("values", "1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 1 0");
+        previewImage.style.filter = "url(#kelvin-filter) brightness(1)";
+        tintOverlay.style.backgroundColor = "transparent";
+        vignetteOverlay.style.opacity = "0";
+        return;
+      }
+
+      const sliderVal = Number(tempSlider.value);
+      const brightVal = Number(brightSlider.value) / 100;
+      const shift = (sliderVal - 50) / 50;
+
+      const kelvin = Math.round(6500 - (sliderVal / 100) * 3800);
+      let label = "Neutral";
+      if (kelvin >= 5600) label = "Cold Daylight";
+      else if (kelvin <= 3400) label = "Warm Night";
+      kelvinBadge.textContent = `${kelvin}K · ${label}`;
+      brightLabel.textContent = `${Math.round(brightVal * 100)}%`;
+
+      let r = 1, g = 1, b = 1;
+      if (shift < 0) {
+        const cold = Math.abs(shift);
+        r = 1 - cold * 0.14;
+        g = 1 - cold * 0.02;
+        b = 1 + cold * 0.18;
+        tintOverlay.style.backgroundColor = `rgba(147, 197, 253, ${cold * 0.22})`;
+        vignetteOverlay.style.opacity = "0";
+      } else {
+        const warm = shift;
+        r = 1 + warm * 0.22;
+        g = 1 + warm * 0.04;
+        b = 1 - warm * 0.26;
+        tintOverlay.style.backgroundColor = `rgba(245, 158, 11, ${warm * 0.28})`;
+        vignetteOverlay.style.background =
+          "radial-gradient(circle at center, transparent 48%, rgba(15, 10, 4, 0.55) 100%)";
+        vignetteOverlay.style.opacity = `${warm * 0.75}`;
+      }
+
+      const matrixStr = `
+        ${r.toFixed(3)} 0 0 0 0
+        0 ${g.toFixed(3)} 0 0 0
+        0 0 ${b.toFixed(3)} 0 0
+        0 0 0 1 0
+      `;
+      kelvinMatrix.setAttribute("values", matrixStr);
+      previewImage.style.filter = `url(#kelvin-filter) brightness(${brightVal.toFixed(2)})`;
+    }
+
+    tempSlider.addEventListener("input", updateLighting);
+    brightSlider.addEventListener("input", updateLighting);
+
+    presetBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tempSlider.value = btn.dataset.temp;
+        brightSlider.value = btn.dataset.bright;
+        updateLighting();
+      });
+    });
+
+    const startCompare = () => { isComparing = true; updateLighting(); };
+    const endCompare = () => { isComparing = false; updateLighting(); };
+
+    compareBtn.addEventListener("mousedown", startCompare);
+    compareBtn.addEventListener("mouseup", endCompare);
+    compareBtn.addEventListener("mouseleave", endCompare);
+    compareBtn.addEventListener("touchstart", (e) => { e.preventDefault(); startCompare(); });
+    compareBtn.addEventListener("touchend", endCompare);
+
+    updateLighting();
+  </script>
+</body>
+</html>
